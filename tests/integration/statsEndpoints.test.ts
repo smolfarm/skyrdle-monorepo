@@ -37,9 +37,7 @@ describe('GET /api/leaderboard', () => {
       { did: 'did:plc:alice', currentStreak: 10, gamesWon: 20, avgScore: 3.5, handle: 'alice.bsky.social' },
       { did: 'did:plc:bob', currentStreak: 5, gamesWon: 15, avgScore: 4.0, handle: 'bob.bsky.social' },
     ]
-    Player.find.mockReturnValue({
-      sort: vi.fn().mockResolvedValue(players),
-    })
+    Player.leaderboard.mockResolvedValue(players)
 
     const res = await request(app).get('/api/leaderboard')
 
@@ -53,9 +51,7 @@ describe('GET /api/leaderboard', () => {
   })
 
   it('returns empty array when no players', async () => {
-    Player.find.mockReturnValue({
-      sort: vi.fn().mockResolvedValue([]),
-    })
+    Player.leaderboard.mockResolvedValue([])
 
     const res = await request(app).get('/api/leaderboard')
 
@@ -92,9 +88,7 @@ describe('GET /api/stats', () => {
       { status: 'Won', guesses: [1, 2, 3, 4, 5], gameNumber: 2 },
       { status: 'Lost', guesses: [1, 2, 3, 4, 5, 6], gameNumber: 1 },
     ]
-    Game.find.mockReturnValue({
-      sort: vi.fn().mockResolvedValue(games),
-    })
+    Game.history.mockResolvedValue(games)
 
     const res = await request(app)
       .get('/api/stats')
@@ -107,9 +101,7 @@ describe('GET /api/stats', () => {
   })
 
   it('returns zeros for player with no games', async () => {
-    Game.find.mockReturnValue({
-      sort: vi.fn().mockResolvedValue([]),
-    })
+    Game.history.mockResolvedValue([])
 
     const res = await request(app)
       .get('/api/stats')
@@ -133,9 +125,7 @@ describe('GET /api/stats', () => {
       { status: 'Lost', guesses: [1, 2, 3, 4, 5, 6], gameNumber: 3 },
       { status: 'Won', guesses: [1, 2, 3], gameNumber: 2 },
     ]
-    Game.find.mockReturnValue({
-      sort: vi.fn().mockResolvedValue(games),
-    })
+    Game.history.mockResolvedValue(games)
 
     const res = await request(app)
       .get('/api/stats')
@@ -220,13 +210,7 @@ describe('GET /api/games/stats', () => {
       { gameNumber: 1, word: 'HELLO', gamesWon: 50, gamesLost: 10, avgScore: 3.5 },
       { gameNumber: 2, word: 'WORLD', gamesWon: 45, gamesLost: 15, avgScore: 4.0 },
     ]
-    Word.find.mockImplementation(() => {
-      const query: any = {}
-      query.sort = vi.fn().mockReturnValue(query)
-      query.limit = vi.fn().mockReturnValue(query)
-      query.then = (resolve: any, reject?: any) => Promise.resolve(words).then(resolve, reject)
-      return query
-    })
+    Word.list.mockResolvedValue(words)
 
     const res = await request(app).get('/api/games/stats')
 
@@ -240,17 +224,12 @@ describe('GET /api/games/stats', () => {
     const words = [
       { gameNumber: 1, word: 'HELLO', gamesWon: 50, gamesLost: 10, avgScore: 3.5 },
     ]
-    Word.find.mockImplementation(() => {
-      const query: any = {}
-      query.sort = vi.fn().mockReturnValue(query)
-      query.limit = vi.fn().mockReturnValue(query)
-      query.then = (resolve: any, reject?: any) => Promise.resolve(words).then(resolve, reject)
-      return query
-    })
+    Word.list.mockResolvedValue(words)
 
     const res = await request(app)
       .get('/api/games/stats')
       .query({ limit: 1 })
+    expect(Word.list).toHaveBeenCalledWith(1)
 
     expect(res.status).toBe(200)
     expect(res.body).toHaveLength(1)

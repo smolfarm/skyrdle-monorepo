@@ -1,34 +1,30 @@
-import mongoose, { type Document, type Model } from 'mongoose'
+import { db } from '../db'
+import type { Progress } from './Game'
 
-export interface SharedGuess {
-  letters: string[]
-  evaluation: string[]
-}
+type Key = { did: string, shareCode: string }
 
-export interface SharedGamePlayAttributes {
-  shareCode: string
-  did: string
-  guesses: SharedGuess[]
-  status: 'Playing' | 'Won' | 'Lost'
+export default class SharedGamePlay {
+  did!: string
+  shareCode!: string
+  guesses!: Progress['guesses']
+  status!: Progress['status']
   completedAt?: Date
+
+  constructor(data: Key & Progress) { Object.assign(this, data) }
+
+  static async findOne({did, shareCode}: Key) {
+    const [row] = await db()<(Key & Progress)[]>`SELECT * FROM shared_plays WHERE did=${did} AND "shareCode"=${shareCode}`
+    return row ? new SharedGamePlay(row) : null
+  }
+
+  async save() {
+    const sql = db()
+    const rows = await sql`INSERT INTO shared_plays (did,"shareCode",guesses,status,"completedAt")
+      VALUES (${this.did},${this.shareCode},${sql.json(this.guesses)},${this.status},${this.completedAt ?? null})
+      ON CONFLICT (did,"shareCode") DO UPDATE SET guesses=excluded.guesses,status=excluded.status,
+        "completedAt"=excluded."completedAt"
+      WHERE shared_plays.status='Playing' AND jsonb_array_length(shared_plays.guesses) < jsonb_array_length(excluded.guesses)
+      RETURNING *`
+    if (!rows.length) Object.assign(this, await SharedGamePlay.findOne(this))
+  }
 }
-
-export type SharedGamePlayDocument = SharedGamePlayAttributes & Document
-
-const sharedGuessSchema = new mongoose.Schema<SharedGuess>({
-  letters: [String],
-  evaluation: [String],
-}, { _id: false })
-
-const sharedGamePlaySchema = new mongoose.Schema<SharedGamePlayDocument>({
-  shareCode: { type: String, required: true, index: true },
-  did: { type: String, required: true, index: true },
-  guesses: [sharedGuessSchema],
-  status: { type: String, enum: ['Playing', 'Won', 'Lost'], default: 'Playing' },
-  completedAt: { type: Date },
-})
-
-sharedGamePlaySchema.index({ shareCode: 1, did: 1 }, { unique: true })
-
-export default mongoose.model<SharedGamePlayDocument>('SharedGamePlay', sharedGamePlaySchema)
-export type SharedGamePlayModel = Model<SharedGamePlayDocument>

@@ -56,6 +56,7 @@ const App: React.FC = () => {
   const [did, setDid] = useState<string | null>(null)
   const [status, setStatus] = useState<GameStatus>(GameStatus.Playing)
   const [route, setRoute] = useState<AppRoute>(getInitialRoute)
+  const [neighbors, setNeighbors] = useState<{ previousGameNumber?: number, nextGameNumber?: number }>({})
   const [gameNumber, setGameNumber] = useState<number | null>(null)
   const [viewedGameNumber, setViewedGameNumber] = useState<number | null>(null)
   const [maxGameNumber, setMaxGameNumber] = useState<number | null>(null)
@@ -163,6 +164,7 @@ const App: React.FC = () => {
       setGuesses(newGuesses)
       setGameNumber(data.gameNumber)
       setViewedGameNumber(data.gameNumber)
+      setNeighbors({ previousGameNumber: data.previousGameNumber, nextGameNumber: data.nextGameNumber })
       setMaxGameNumber(data.gameNumber)
       setStatus(GameStatus[data.status as keyof typeof GameStatus])
       setExistingScore(undefined)
@@ -192,6 +194,7 @@ const App: React.FC = () => {
       const newGuesses = data.guesses as ServerGuess[]
       setGuesses(newGuesses)
       setViewedGameNumber(data.gameNumber)
+      setNeighbors({ previousGameNumber: data.previousGameNumber, nextGameNumber: data.nextGameNumber })
       setStatus(GameStatus[data.status as keyof typeof GameStatus])
       setCurrent([])
       setKeyboardStatus(calculateKeyboardStatus(newGuesses))
@@ -390,14 +393,14 @@ const App: React.FC = () => {
   const handlePreviousGame = () => {
     if (route.kind !== 'daily') return
     if (did && viewedGameNumber && viewedGameNumber > 1) {
-      fetchSpecificGame(did, viewedGameNumber - 1)
+      fetchSpecificGame(did, neighbors.previousGameNumber ?? (viewedGameNumber - 1))
     }
   }
 
   const handleNextGame = () => {
     if (route.kind !== 'daily') return
     if (did && viewedGameNumber && maxGameNumber && viewedGameNumber < maxGameNumber) {
-      fetchSpecificGame(did, viewedGameNumber + 1)
+      fetchSpecificGame(did, neighbors.nextGameNumber ?? (viewedGameNumber + 1))
     }
   }
 

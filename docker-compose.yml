@@ -1,6 +1,18 @@
-version: "3.9"
-
 services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: skyrdle
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: skyrdle
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skyrdle -d skyrdle"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
   app:
     build: .
     image: skyrdle:latest
@@ -10,6 +22,11 @@ services:
     env_file:
       - .env
     environment:
-      - PORT=4000
-      - MONGODB_URI=${MONGODB_URI}
+      PORT: 4000
+      DATABASE_URL: postgres://skyrdle:${POSTGRES_PASSWORD}@postgres:5432/skyrdle
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
+volumes:
+  pgdata:

@@ -1,17 +1,18 @@
 import type { Express, Request, Response } from 'express'
-import type { Model } from 'mongoose'
-import type { GameDocument } from '../models/Game'
-import type { WordDocument } from '../models/Word'
-import type { PlayerDocument } from '../models/Player'
+import type * as models from '../models'
 
-export default function api(app: Express, Game: Model<GameDocument>, Word: Model<WordDocument>, Player: Model<PlayerDocument>) {
+export default function api(app: Express, Game: typeof models.Game, Word: typeof models.Word, Player: typeof models.Player) {
     /**
      * Get the leaderboard
      */
     app.get('/api/leaderboard', async (_req: Request, res: Response) => {
       console.log('Fetching leaderboard')
 
-      const players = await Player.find().sort({ currentStreak: -1 })
+      const players = await Player.leaderboard().catch(error => {
+        console.error(error)
+        return null
+      })
+      if (!players) return res.status(500).json({ error: 'Failed to fetch leaderboard' })
 
       const data = players.map(player => ({
         did: player.did,
@@ -34,7 +35,7 @@ export default function api(app: Express, Game: Model<GameDocument>, Word: Model
         const { did } = req.query
         if (!did) return res.status(400).json({ error: 'Missing did' })
         try {
-          const games = await Game.find({ did }).sort({ gameNumber: -1 })
+          const games = await Game.history(String(did))
           let streak = 0
       
           for (const game of games) {
@@ -64,7 +65,7 @@ export default function api(app: Express, Game: Model<GameDocument>, Word: Model
       if (!gameNumber || isNaN(Number(gameNumber))) return res.status(400).json({ error: 'Missing or invalid gameNumber' })
 
       try {
-        const game = await Word.findOne({ gameNumber })
+        const game = await Word.findOne({ gameNumber: Number(gameNumber) })
         if (!game) return res.status(404).json({ error: 'Word not found' })
         res.json({
           gamesWon: game.gamesWon,
@@ -84,15 +85,8 @@ export default function api(app: Express, Game: Model<GameDocument>, Word: Model
       try {
         const { limit } = req.query
 
-        let query = Word.find({}).sort({ gameNumber: 1 })
-        if (limit) {
-          const parsedLimit = parseInt(limit as string, 10)
-          if (!isNaN(parsedLimit) && parsedLimit > 0) {
-            query = query.limit(parsedLimit)
-          }
-        }
-
-        const words = await query
+        const parsed = parseInt(String(limit), 10)
+        const words = await Word.list(parsed > 0 ? parsed : undefined)
 
         const data = words.map(word => ({
           gameNumber: word.gameNumber,

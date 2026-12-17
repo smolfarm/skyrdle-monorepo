@@ -1,40 +1,12 @@
-import type { GameModel } from '../models/Game'
-import type { WordModel } from '../models/Word'
+import { db } from '../db'
 
-type WordStats = {
-  _id: number
-  gamesWon: number
-  gamesLost: number
-  avgScore: number | null
+export async function updateWordStats() {
+  await db()`UPDATE words w SET "gamesWon"=s.wins, "gamesLost"=s.losses, "avgScore"=s.average
+    FROM (
+      SELECT "gameNumber",
+        count(*) FILTER (WHERE status='Won') AS wins,
+        count(*) FILTER (WHERE status='Lost') AS losses,
+        coalesce(avg(jsonb_array_length(guesses)) FILTER (WHERE status='Won'),0) AS average
+      FROM games GROUP BY "gameNumber"
+    ) s WHERE w."gameNumber"=s."gameNumber"`
 }
-
-async function updateStats(Game: GameModel, Word: WordModel) {
-  const stats = await Game.aggregate<WordStats>([
-    { $project: { gameNumber: 1, status: 1, numGuesses: { $size: '$guesses' } } },
-    {
-      $group: {
-        _id: '$gameNumber',
-        gamesWon: { $sum: { $cond: [{ $eq: ['$status', 'Won'] }, 1, 0] } },
-        gamesLost: { $sum: { $cond: [{ $eq: ['$status', 'Lost'] }, 1, 0] } },
-        avgScore: { $avg: { $cond: [{ $eq: ['$status', 'Won'] }, '$numGuesses', null] } },
-      },
-    },
-  ])
-
-  for (const { _id: gameNumber, gamesWon, gamesLost, avgScore } of stats) {
-    await Word.findOneAndUpdate(
-      { gameNumber },
-      { gamesWon, gamesLost, avgScore: avgScore || 0 },
-      { new: true },
-    )
-    console.log(`Game ${gameNumber}: won=${gamesWon}, lost=${gamesLost}, avgScore=${avgScore}`)
-  }
-
-  console.log('Stats update complete')
-}
-
-export function initJob(gameModel: GameModel, wordModel: WordModel) {
-  return () => updateStats(gameModel, wordModel)
-}
-
-export default { initJob }

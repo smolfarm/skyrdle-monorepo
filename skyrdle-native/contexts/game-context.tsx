@@ -37,6 +37,7 @@ interface GameContextType {
 const GameContext = createContext<GameContextType | undefined>(undefined)
 
 export function GameProvider({ children }: { children: React.ReactNode }) {
+  const [neighbors, setNeighbors] = useState<{ previousGameNumber?: number | null, nextGameNumber?: number | null }>({})
   const [gameNumber, setGameNumber] = useState(calculateGameNumber())
   const [maxGameNumber] = useState(calculateGameNumber())
   const [guesses, setGuesses] = useState<ServerGuess[]>([])
@@ -60,6 +61,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           : await getGame(did)
 
         setGameNumber(response.gameNumber)
+        setNeighbors({ previousGameNumber: response.previousGameNumber, nextGameNumber: response.nextGameNumber })
         setGuesses(response.guesses)
         setStatus(response.status)
         setCurrentGuess('')
@@ -120,19 +122,19 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const navigateToPreviousGame = useCallback(
     async (did: string) => {
       if (gameNumber > 1) {
-        await fetchGame(did, gameNumber - 1)
+        await fetchGame(did, neighbors.previousGameNumber ?? (gameNumber - 1))
       }
     },
-    [gameNumber, fetchGame]
+    [gameNumber, fetchGame, neighbors]
   )
 
   const navigateToNextGame = useCallback(
     async (did: string) => {
       if (gameNumber < maxGameNumber) {
-        await fetchGame(did, gameNumber + 1)
+        await fetchGame(did, neighbors.nextGameNumber ?? (gameNumber + 1))
       }
     },
-    [gameNumber, maxGameNumber, fetchGame]
+    [gameNumber, maxGameNumber, fetchGame, neighbors]
   )
 
   const navigateToCurrentGame = useCallback(

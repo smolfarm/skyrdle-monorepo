@@ -114,7 +114,7 @@ async function markExistingRecordSynced(game: GameDocument) {
   }
 }
 
-async function syncMongoToAtproto(Game: GameModel) {
+async function syncToAtproto(Game: GameModel) {
   if (isSyncRunning) {
     console.log('Sync already in progress, skipping this run')
     return
@@ -130,10 +130,7 @@ async function syncMongoToAtproto(Game: GameModel) {
       return
     }
 
-    const gamesToSync = await Game.find({
-      status: { $in: ['Won', 'Lost'] },
-      syncedToAtproto: { $ne: true },
-    })
+    const gamesToSync = await Game.pendingSync()
 
     console.log(`Found ${gamesToSync.length} games to sync`)
 
@@ -170,7 +167,7 @@ async function syncMongoToAtproto(Game: GameModel) {
 
 export function initSync(gameModel: GameModel) {
   console.log('AT Protocol sync service initialized')
-  return () => syncMongoToAtproto(gameModel)
+  return () => syncToAtproto(gameModel)
 }
 
 export { SYNC_INTERVAL_MS }

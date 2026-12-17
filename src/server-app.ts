@@ -5,24 +5,21 @@ import crypto from 'crypto'
 import { evaluateGuess } from './utils/evaluateGuess'
 import { calculateGameNumber, getTargetWordForGameNumber } from './utils/dateUtils'
 import api from './api'
-import type { Model } from 'mongoose'
+import type * as models from './models'
 import type { GameDocument } from './models/Game'
-import type { WordDocument } from './models/Word'
-import type { PlayerDocument } from './models/Player'
 import type { SharedGameDocument } from './models/SharedGame'
-import type { SharedGamePlayDocument } from './models/SharedGamePlay'
 
 interface AppDependencies {
-  wordList: string[]
+  wordList?: string[]
   validationWordList: Set<string>
-  Game: Model<GameDocument>
-  Word: Model<WordDocument>
-  Player: Model<PlayerDocument>
-  SharedGame: Model<SharedGameDocument>
-  SharedGamePlay: Model<SharedGamePlayDocument>
+  Game: typeof models.Game
+  Word: typeof models.Word
+  Player: typeof models.Player
+  SharedGame: typeof models.SharedGame
+  SharedGamePlay: typeof models.SharedGamePlay
   getPublicOrigin: (req: express.Request) => string
   staticDir?: string
-  isReady?: () => boolean
+  isReady?: () => boolean | Promise<boolean>
   requireVerifiedWrites?: boolean
   verifyDidRequest?: (req: express.Request, did: string) => boolean | Promise<boolean>
 }
@@ -50,8 +47,8 @@ export function createApp(deps: AppDependencies) {
   app.use(cors())
   app.use(express.json())
 
-  app.get('/healthz', (_req, res) => {
-    if (!isReady()) {
+  app.get('/healthz', async (_req, res) => {
+    if (!await isReady()) {
       return res.status(503).json({ status: 'not_ready' })
     }
 
@@ -137,7 +134,7 @@ export function createApp(deps: AppDependencies) {
     return normalizedDid
   }
 
-  function buildGameResponse(game: GameLike) {
+  async function buildGameResponse(game: GameLike) {
     const response: Record<string, unknown> = {
       guesses: game.guesses,
       status: game.status,
@@ -148,20 +145,22 @@ export function createApp(deps: AppDependencies) {
       response.targetWord = game.targetWord
     }
 
+    if (!wordList) Object.assign(response, await Word.neighbors(game.gameNumber, calculateGameNumber()))
     return response
+  }
+
+  function targetFor(n: number, today: number) {
+    return wordList ? getTargetWordForGameNumber(n, wordList) : Word.target(n, today)
   }
 
   async function getGame(did: string) {
     const currentGameNumber = calculateGameNumber()
-    if (wordList.length === 0) throw new Error('Word list not loaded')
-    const currentTargetWord = getTargetWordForGameNumber(currentGameNumber, wordList)
-
     let game = await Game.findOne({ did, gameNumber: currentGameNumber })
 
     if (!game) {
       game = new Game({
         did,
-        targetWord: currentTargetWord,
+        targetWord: (await targetFor(currentGameNumber, currentGameNumber))!,
         guesses: [],
         status: 'Playing',
         gameNumber: currentGameNumber
@@ -224,7 +223,7 @@ export function createApp(deps: AppDependencies) {
 
     try {
       const game = await getGame(did)
-      res.json(buildGameResponse(game))
+      res.json(await buildGameResponse(game))
     } catch (error) {
       console.error('Error fetching game state:', error)
       res.status(500).json({ error: 'Failed to fetch game state' })
@@ -253,7 +252,8 @@ export function createApp(deps: AppDependencies) {
       let game = await Game.findOne({ did, gameNumber: parsedGameNumber })
 
       if (!game) {
-        const targetWordForGame = getTargetWordForGameNumber(parsedGameNumber, wordList)
+        const targetWordForGame = await targetFor(parsedGameNumber, maxPossibleGameNumber)
+        if (!targetWordForGame) return res.status(404).json({ error: 'Puzzle unavailable' })
         game = new Game({
           did,
           targetWord: targetWordForGame,
@@ -263,7 +263,7 @@ export function createApp(deps: AppDependencies) {
         })
         await game.save()
       }
-      res.json(buildGameResponse(game))
+      res.json(await buildGameResponse(game))
     } catch (error) {
       console.error('Error fetching or creating specific game state:', error)
       res.status(500).json({ error: 'Failed to fetch or create specific game state' })
@@ -296,7 +296,8 @@ export function createApp(deps: AppDependencies) {
       let game = await Game.findOne({ did, gameNumber: parsedGameNumber })
 
       if (!game) {
-        const targetWordForGame = getTargetWordForGameNumber(parsedGameNumber, wordList)
+        const targetWordForGame = await targetFor(parsedGameNumber, maxPossibleGameNumber)
+        if (!targetWordForGame) return res.status(404).json({ error: 'Puzzle unavailable' })
         game = new Game({
           did,
           targetWord: targetWordForGame,
@@ -319,16 +320,14 @@ export function createApp(deps: AppDependencies) {
         game.status = 'Lost'
         game.completedAt = new Date()
       }
-      await game.save()
-
       if (game.status !== 'Playing') {
         const scoreVal = game.status === 'Won' ? game.guesses.length : -1
         const hash = crypto.createHash('sha256').update(`${did}|${parsedGameNumber}|${scoreVal}`).digest('hex')
         game.scoreHash = hash
-        await game.save()
       }
+      await game.save()
 
-      res.json(buildGameResponse(game))
+      res.json(await buildGameResponse(game))
     } catch (error) {
       console.error('Error processing guess:', error)
       res.status(500).json({ error: 'Failed to process guess' })
@@ -466,7 +465,7 @@ export function createApp(deps: AppDependencies) {
     if (!did) return
 
     try {
-      const games = await SharedGame.find({ creatorDid: did }).sort({ createdAt: -1 })
+      const games = await SharedGame.byCreator(did)
       res.json(
         games.map((g) => ({
           ...buildSharedGameResponse(req, g),

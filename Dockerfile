@@ -2,7 +2,7 @@
 
 # --- Builder stage: install deps and build Vite frontend (Bun) ---
 # Pin Bun to the same version as packageManager to avoid runtime regressions
-FROM oven/bun:1.1.34-alpine AS builder
+FROM oven/bun:1.3.5-alpine AS builder
 WORKDIR /app
 
 # Install OS deps if needed (none currently)
@@ -20,7 +20,7 @@ COPY . .
 RUN bun run build
 
 # --- Runtime stage: minimal prod image (Bun) ---
-FROM oven/bun:1.1.34 AS runner
+FROM oven/bun:1.3.5 AS runner
 ENV NODE_ENV=production
 WORKDIR /app
 
@@ -36,8 +36,5 @@ COPY src ./src
 # App runs on PORT (default 4000 per server.ts)
 ENV PORT=4000
 EXPOSE 4000
-
-# Default env for local compose; can be overridden
-# ENV MONGODB_URI=mongodb://mongo:27017/skyrdle
 
 CMD ["bun", "server.ts"]

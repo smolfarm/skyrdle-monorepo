@@ -9,21 +9,15 @@
 * Update stats for each player.                                     
 */
 
-import mongoose from 'mongoose'
 import fetch from 'node-fetch'
-import type { GameModel } from '../models/Game'
-import type { PlayerModel } from '../models/Player'
+import { db } from '../db'
+import { Game, Player } from '../models'
 
-async function updateStats(Game: GameModel, Player: PlayerModel) {
-  if (mongoose.connection.readyState === 0) {
-    await mongoose.connect(process.env.MONGODB_URI as string, { useNewUrlParser: true, useUnifiedTopology: true } as any);
-    console.log('MongoDB connected for player stats update')
-  }
+export async function updatePlayerStats() {
+  const dids = await db()`SELECT DISTINCT did FROM games`
 
-  const dids = await Game.distinct('did')
-
-  for (const did of dids) {
-    const games = await Game.find({ did }).sort({ gameNumber: 1 })
+  for (const {did} of dids) {
+    const games = (await Game.history(did)).reverse()
     let gamesWon = 0
     let gamesLost = 0
     let totalGuesses = 0
@@ -69,20 +63,10 @@ async function updateStats(Game: GameModel, Player: PlayerModel) {
     // Build update fields and include username if available
     const updateFields: Record<string, string | number> = { gamesWon, gamesLost, avgScore, currentStreak, maxStreak };
     if (username) updateFields.handle = username;
-    await Player.findOneAndUpdate(
-      { did },
-      updateFields,
-      { upsert: true, new: true }
-    )
+    await Player.update(did, updateFields)
 
     console.log(`Player ${did}: won=${gamesWon}, lost=${gamesLost}, avgScore=${avgScore}, currentStreak=${currentStreak}, maxStreak=${maxStreak}`)
   }
 
   console.log('Player stats update complete')
 }
-
-export function initJob(gameModel: GameModel, playerModel: PlayerModel) {
-  return () => updateStats(gameModel, playerModel)
-}
-
-export default { initJob }

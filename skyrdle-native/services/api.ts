@@ -11,6 +11,8 @@ export interface ServerGuess {
 export type GameStatus = 'Playing' | 'Won' | 'Lost'
 
 export interface GameResponse {
+  previousGameNumber?: number | null
+  nextGameNumber?: number | null
   guesses: ServerGuess[]
   status: GameStatus
   gameNumber: number

@@ -1,41 +1,7 @@
 import { NextResponse } from "next/server";
-import mongoose, { Schema, model, models } from "mongoose";
+import { db } from "../../../lib/db";
 import fs from "fs";
 import path from "path";
-
-const MONGODB_URI = process.env.MONGODB_URI;
-
-if (!MONGODB_URI) {
-  console.error("MONGODB_URI is not set for skyrdle-admin schedule route");
-}
-
-async function connectToDatabase() {
-  if (!MONGODB_URI) return;
-
-  if (mongoose.connection.readyState === 1) {
-    return;
-  }
-
-  if (mongoose.connection.readyState === 2) {
-    await mongoose.connection.asPromise();
-    return;
-  }
-
-  await mongoose.connect(MONGODB_URI, {});
-}
-
-const WordSchema = new Schema(
-  {
-    gameNumber: { type: Number, required: true },
-    word: { type: String, required: true },
-    gamesWon: { type: Number, default: 0 },
-    gamesLost: { type: Number, default: 0 },
-    avgScore: { type: Number, default: 0 },
-  },
-  { collection: "words" }
-);
-
-const Word = (models.Word as mongoose.Model<any>) || model("Word", WordSchema);
 
 function loadAllowedWords(): Set<string> {
   try {
@@ -66,8 +32,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Word is required" }, { status: 400 });
     }
 
-    await connectToDatabase();
-
     const allowedWords = loadAllowedWords();
     if (!allowedWords.size) {
       return NextResponse.json(
@@ -83,36 +47,29 @@ export async function POST(request: Request) {
       );
     }
 
-    const existingWord = await Word.findOne({
-      word: { $regex: `^${inputWord}$`, $options: "i" },
+    const created = await db().begin(async sql => {
+      await sql`LOCK TABLE words IN SHARE ROW EXCLUSIVE MODE`;
+      const [row] = await sql`
+        INSERT INTO words ("gameNumber", word)
+        SELECT coalesce(
+          (SELECT min("gameNumber") FROM words
+            WHERE automatic AND "gameNumber" >
+              (now() AT TIME ZONE 'America/New_York')::date - date '2025-06-13' + 1),
+          greatest(
+            coalesce((SELECT max("gameNumber") FROM words), 0) + 1,
+            (now() AT TIME ZONE 'America/New_York')::date - date '2025-06-13' + 1
+          )
+        ), ${inputWord}
+        WHERE NOT EXISTS (SELECT 1 FROM words WHERE word = ${inputWord})
+        ON CONFLICT ("gameNumber") DO UPDATE SET word = excluded.word, automatic = false
+        WHERE words.automatic
+        RETURNING "gameNumber", word`;
+      return row;
     });
-    if (existingWord) {
-      return NextResponse.json(
-        { error: "Word already scheduled" },
-        { status: 400 }
-      );
+    if (!created) {
+      return NextResponse.json({ error: "Word already scheduled" }, { status: 400 });
     }
-
-    const lastGame = await Word.findOne({}, { gameNumber: 1 })
-      .sort({ gameNumber: -1 })
-      .lean<{ gameNumber: number }>();
-    const nextGameNumber = (lastGame?.gameNumber || 0) + 1;
-
-    const created = await Word.create({
-      gameNumber: nextGameNumber,
-      word: inputWord,
-      gamesWon: 0,
-      gamesLost: 0,
-      avgScore: 0,
-    });
-
-    return NextResponse.json(
-      {
-        gameNumber: created.gameNumber,
-        word: created.word,
-      },
-      { status: 201 }
-    );
+    return NextResponse.json(created, { status: 201 });
   } catch (error) {
     console.error("Error scheduling new game word:", error);
     return NextResponse.json(

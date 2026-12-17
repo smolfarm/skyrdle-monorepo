@@ -200,7 +200,7 @@ describe('POST /api/guess', () => {
       .post('/api/guess')
       .send({ did: 'did:plc:test', guess: 'CRANE', gameNumber: currentGameNumber })
 
-    expect(existingGame.save).toHaveBeenCalledTimes(2)
+    expect(existingGame.save).toHaveBeenCalledTimes(1)
     expect(existingGame).toHaveProperty('scoreHash')
     expect(existingGame.scoreHash).toBeTruthy()
   })

@@ -40,40 +40,18 @@ export function createMockGameModel() {
   })
 
   MockGame.findOne = vi.fn().mockResolvedValue(null)
-  MockGame.find = vi.fn().mockReturnValue({
-    sort: vi.fn().mockReturnValue({
-      limit: vi.fn().mockResolvedValue([]),
-    }),
-  })
+  MockGame.history = vi.fn().mockResolvedValue([])
   MockGame._instances = instances
 
   return MockGame
 }
 
-function createChainableQuery(resolvedValue: any) {
-  const query: any = {
-    then: (resolve: any, reject?: any) => Promise.resolve(resolvedValue).then(resolve, reject),
-  }
-  query.sort = vi.fn().mockReturnValue(query)
-  query.limit = vi.fn().mockReturnValue(query)
-  return query
-}
-
 export function createMockWordModel() {
-  const MockWord: any = {
-    findOne: vi.fn().mockResolvedValue(null),
-    find: vi.fn().mockImplementation(() => createChainableQuery([])),
-  }
-  return MockWord
+  return { findOne: vi.fn().mockResolvedValue(null), list: vi.fn().mockResolvedValue([]) }
 }
 
 export function createMockPlayerModel() {
-  const MockPlayer: any = {
-    find: vi.fn().mockReturnValue({
-      sort: vi.fn().mockResolvedValue([]),
-    }),
-  }
-  return MockPlayer
+  return { leaderboard: vi.fn().mockResolvedValue([]) }
 }
 
 export function createMockSharedGameModel() {
@@ -90,7 +68,7 @@ export function createMockSharedGameModel() {
   })
 
   MockSharedGame.findOne = vi.fn().mockResolvedValue(null)
-  MockSharedGame.find = vi.fn().mockImplementation(() => createChainableQuery([]))
+  MockSharedGame.byCreator = vi.fn().mockResolvedValue([])
   MockSharedGame._instances = instances
 
   return MockSharedGame
@@ -110,7 +88,6 @@ export function createMockSharedGamePlayModel() {
   })
 
   MockSharedGamePlay.findOne = vi.fn().mockResolvedValue(null)
-  MockSharedGamePlay.find = vi.fn().mockImplementation(() => createChainableQuery([]))
   MockSharedGamePlay._instances = instances
 
   return MockSharedGamePlay

@@ -5,3 +5,5 @@ dist
 
 skyrdle-admin/.next
 skyrdle-native/build-*.aab
+/.local-pg/
+.env.local

@@ -1,20 +1,19 @@
-import mongoose from 'mongoose'
+import { db, initialize } from './src/db'
 import dotenv from 'dotenv'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { createApp } from './src/server-app'
 import { Word, Game, Player, SharedGame, SharedGamePlay } from './src/models'
-import syncMongoToAtprotoService from './src/cron/syncMongoToAtproto'
-import updateWordStatsService from './src/cron/updateWordStats'
-import updatePlayerStatsService from './src/cron/updatePlayerStats'
+import syncToAtprotoService from './src/cron/syncToAtproto'
+import { updateWordStats } from './src/cron/updateWordStats'
+import { updatePlayerStats } from './src/cron/updatePlayerStats'
 
 dotenv.config()
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
-let wordList: string[] = []
 let validationWordList = new Set<string>()
 let ready = false
 
@@ -35,31 +34,11 @@ function loadValidationWordList() {
   console.log(`Loaded ${validationWordList.size} words for validation.`)
 }
 
-async function loadScheduledWordList() {
-  const docs = await Word.find({}).sort({ gameNumber: 1 })
-  const words = docs.map(d => d.word)
-  if (words.length === 0) {
-    throw new Error('No scheduled words found in MongoDB')
-  }
-
-  wordList.length = 0
-  wordList.push(...words)
-  console.log(`Loaded ${wordList.length} scheduled words`)
-}
-
 async function start() {
-  const mongoUri = process.env.MONGODB_URI
-  if (!mongoUri) {
-    throw new Error('MONGODB_URI is required')
-  }
-
   loadValidationWordList()
-  await mongoose.connect(mongoUri)
-  console.log('MongoDB connected successfully')
-  await loadScheduledWordList()
+  await initialize()
 
   const app = createApp({
-    wordList,
     validationWordList,
     Game,
     Word,
@@ -68,17 +47,15 @@ async function start() {
     SharedGamePlay,
     getPublicOrigin,
     staticDir: path.join(__dirname, 'dist'),
-    isReady: () => ready && mongoose.connection.readyState === 1 && wordList.length > 0,
+    isReady: async () => ready && await db()`SELECT 1`.then(() => true, () => false),
   })
 
-  const syncMongoToAtproto = syncMongoToAtprotoService.initSync(Game)
-  const updateWordStats = updateWordStatsService.initJob(Game, Word)
-  const updatePlayerStats = updatePlayerStatsService.initJob(Game, Player)
-  const syncIntervalMs = syncMongoToAtprotoService.SYNC_INTERVAL_MS
+  const syncToAtproto = syncToAtprotoService.initSync(Game)
+  const syncIntervalMs = syncToAtprotoService.SYNC_INTERVAL_MS
 
-  setInterval(syncMongoToAtproto, syncIntervalMs)
-  setInterval(updateWordStats, syncIntervalMs)
-  setInterval(updatePlayerStats, syncIntervalMs)
+  setInterval(syncToAtproto, syncIntervalMs)
+  setInterval(() => updateWordStats().catch(console.error), syncIntervalMs)
+  setInterval(() => updatePlayerStats().catch(console.error), syncIntervalMs)
 
   const port = process.env.PORT || 4000
   app.listen(port, () => {
@@ -86,12 +63,12 @@ async function start() {
     console.log(`Skyrdle API listening on http://localhost:${port}`)
 
     setTimeout(() => {
-      console.log('Running initial MongoDB to AT Protocol sync...')
-      syncMongoToAtproto()
+      console.log('Running initial PostgreSQL to AT Protocol sync...')
+      syncToAtproto()
       console.log('Running initial word stats update...')
-      updateWordStats()
+      updateWordStats().catch(console.error)
       console.log('Running initial player stats update...')
-      updatePlayerStats()
+      updatePlayerStats().catch(console.error)
     }, 2000)
   })
 }

@@ -1,17 +1,8 @@
-/*
-*  _____ _   ___   _____________ _     _____ 
-* /  ___| | / | \ / / ___ \  _  \ |   |  ___|
-* \ `--.| |/ / \ V /| |_/ / | | | |   | |__  
-*  `--. \    \  \ / |    /| | | | |   |  __| 
-* /\__/ / |\  \ | | | |\ \| |/ /| |___| |___ 
-* \____/\_| \_/ \_/ \_| \_|___/ \_____|____/ 
-*                                           
-* Mongo model for word data.                                     
-*/
+import { calculateGameNumber } from '../utils/dateUtils'
+import archive from '../archive.json'
+import { db } from '../db'
 
-import mongoose, { type Document, type Model } from 'mongoose'
-
-export interface WordAttributes {
+interface Puzzle {
   gameNumber: number
   word: string
   gamesWon: number
@@ -19,18 +10,32 @@ export interface WordAttributes {
   avgScore: number
 }
 
-export type WordDocument = WordAttributes & Document
+export default class Word {
+  static async findOne({gameNumber}: {gameNumber: number}) {
+    const [row] = await db()<Puzzle[]>`SELECT * FROM words WHERE "gameNumber"=${gameNumber}`
+    return row
+  }
 
-const wordSchema = new mongoose.Schema<WordDocument>({
-  gameNumber: { type: Number, required: true },
-  word: { type: String, required: true },
+  static list(limit?: number) {
+    return db()<Puzzle[]>`SELECT * FROM words WHERE "gameNumber" < ${calculateGameNumber()} ORDER BY "gameNumber" LIMIT ${limit ?? null}`
+  }
 
-  gamesWon: { type: Number, default: 0 },
-  gamesLost: { type: Number, default: 0 },
-  avgScore: { type: Number, default: 0 },
-})
+  static async neighbors(n: number, today: number) {
+    const [row] = await db()`SELECT
+      max("gameNumber") FILTER (WHERE "gameNumber" < ${n}) AS "previousGameNumber",
+      min("gameNumber") FILTER (WHERE "gameNumber" > ${n} AND "gameNumber" <= ${today}) AS "nextGameNumber"
+      FROM words`
+    return row
+  }
 
-wordSchema.index({ gameNumber: 1 }, { unique: true })
-
-export default mongoose.model<WordDocument>('Word', wordSchema, 'words')
-export type WordModel = Model<WordDocument>
+  static async target(gameNumber: number, today: number) {
+    const existing = await Word.findOne({gameNumber})
+    if (existing) return existing.word
+    if (gameNumber !== today) return
+    // Preserve the original cycling behavior only for unscheduled new days.
+    const cycle = Object.values(archive)
+    const word = cycle[(today - 1) % cycle.length]
+    await db()`INSERT INTO words ("gameNumber", word) VALUES (${today}, ${word}) ON CONFLICT DO NOTHING`
+    return (await Word.findOne({gameNumber}))?.word
+  }
+}
