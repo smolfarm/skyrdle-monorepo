@@ -2,6 +2,7 @@
 import { expect, it } from 'vitest'
 import request from 'supertest'
 import { randomUUID } from 'node:crypto'
+import { calculateGameNumber } from '../../src/utils/dateUtils'
 import archive from '../../src/archive.json'
 import { db, initialize } from '../../src/db'
 import { Game, Player, SharedGame, SharedGamePlay, Word } from '../../src/models'
@@ -17,6 +18,14 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('persists the archive, daily games, st
   await sql`CREATE SCHEMA ${sql(schema)}`
   try {
     await initialize()
+    const [future] = await sql`SELECT "gameNumber" FROM words WHERE automatic ORDER BY "gameNumber" DESC LIMIT 1`
+    if (future && future.gameNumber > calculateGameNumber()) {
+      await sql`DELETE FROM words WHERE "gameNumber" = 266`
+      await sql`UPDATE words SET word = 'WAKER' WHERE "gameNumber" = ${future.gameNumber}`
+      await initialize()
+      expect((await Word.findOne({gameNumber: 266})).word).toBe('WAKER')
+      expect((await Word.findOne({gameNumber: future.gameNumber})).word).not.toBe('WAKER')
+    }
     const schedule = await sql`SELECT "gameNumber", word FROM words WHERE automatic ORDER BY "gameNumber"`
     await initialize()
     expect(await sql`SELECT "gameNumber", word FROM words WHERE automatic ORDER BY "gameNumber"`).toEqual(schedule)
